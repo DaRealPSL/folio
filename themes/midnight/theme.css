@@ -1,0 +1,85 @@
+/* Midnight — Folio's default theme.
+   Deep navy surfaces, warm gold accents and serif display headings.
+
+   This file is also the reference for theme authors: a theme is a set of
+   custom properties, plus any extra rules it wants. */
+
+:root {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --bg: #0a0c12;
+  --bg-raised: #0c0f16;
+  --surface: #11151e;
+  --surface-2: #181d28;
+  --border: rgba(255, 255, 255, 0.075);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --shadow: 0 24px 70px -12px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.03);
+
+  /* Text */
+  --text: #c3c9d6;
+  --text-strong: #f1f3f8;
+  --muted: #8b93a5;
+  --faint: #5d6678;
+
+  /* Accent */
+  --accent: #e2b96c;
+  --accent-text: var(--accent);
+  --accent-contrast: #14110a;
+  --link: var(--accent);
+
+  /* Type */
+  --font-heading: var(--font-serif);
+  --heading-weight: 600;
+  --heading-tracking: -0.012em;
+
+  /* Code */
+  --code-bg: #0d1017;
+  --code-text: #c9cfdb;
+  --code-inline: #e8cf9f;
+  --syn-comment: #606a7d;
+  --syn-punct: #8d96a8;
+  --syn-string: #a5d6a0;
+  --syn-number: #f0a57c;
+  --syn-keyword: #8fb5ff;
+  --syn-type: #79d4cc;
+  --syn-function: #ecc98a;
+  --syn-tag: #ff9aa5;
+  --syn-attr: #c7adff;
+  --syn-param: #e4c6a8;
+  --syn-variable: #d7dce6;
+
+  /* Callouts */
+  --callout-note: #7fb0ff;
+  --callout-tip: #7bd6a4;
+  --callout-important: #c3a6ff;
+  --callout-warning: #ecc264;
+  --callout-caution: #ff8f8f;
+}
+
+/* A faint warm glow behind the top of the page. */
+body {
+  background:
+    radial-gradient(58rem 26rem at 72% -8rem, color-mix(in srgb, var(--accent) 9%, transparent), transparent 70%) no-repeat,
+    var(--bg);
+}
+
+.brand-mark { box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 55%, transparent); }
+
+.prose h1 {
+  background: linear-gradient(180deg, #ffffff 30%, color-mix(in srgb, var(--accent) 45%, #ffffff));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  padding-bottom: 0.08em;
+}
+
+/* Pointer-following sheen on interactive cards (driven by theme.js). */
+.pager a {
+  background-image: radial-gradient(14rem circle at var(--mx, -20rem) var(--my, -20rem), color-mix(in srgb, var(--accent) 10%, transparent), transparent 70%);
+}
+
+@media print {
+  body { background: #fff; }
+  .prose h1 { background: none; color: #000; }
+}

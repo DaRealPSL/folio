@@ -1,0 +1,55 @@
+/* Paper — warm paper tones with serif body text, for long-form reading. */
+
+:root {
+  color-scheme: light;
+
+  --bg: #f8f3e8;
+  --bg-raised: #f4eee0;
+  --surface: #efe8d8;
+  --surface-2: #e7dfcc;
+  --border: rgba(74, 56, 30, 0.14);
+  --border-strong: rgba(74, 56, 30, 0.26);
+  --shadow: 0 24px 60px -16px rgba(74, 56, 30, 0.35), 0 0 0 1px rgba(74, 56, 30, 0.05);
+
+  --text: #3d362b;
+  --text-strong: #1f1a12;
+  --muted: #6b6152;
+  --faint: #978c79;
+
+  --accent: #a63d22;
+  --accent-text: var(--accent);
+  --accent-contrast: #fff8ee;
+  --link: var(--accent);
+
+  --font-body: var(--font-serif);
+  --font-heading: var(--font-serif);
+  --heading-weight: 600;
+  --heading-tracking: -0.008em;
+
+  --code-bg: #f1eadb;
+  --code-text: #3a3327;
+  --code-inline: #8a3a1f;
+  --syn-comment: #8d8371;
+  --syn-punct: #6b6152;
+  --syn-string: #4f7a2c;
+  --syn-number: #a8551a;
+  --syn-keyword: #a63d22;
+  --syn-type: #2f6f77;
+  --syn-function: #7b4a9e;
+  --syn-tag: #a63d22;
+  --syn-attr: #86650f;
+  --syn-param: #8a4b2a;
+  --syn-variable: #3a3327;
+
+  --callout-note: #2f5f9e;
+  --callout-tip: #3f7a34;
+  --callout-important: #7b4a9e;
+  --callout-warning: #9a6a0a;
+  --callout-caution: #b03a2e;
+}
+
+body { font-size: 1.125rem; line-height: 1.7; }
+
+/* Interface chrome stays sans-serif; the reading column is serif. */
+.sidebar, .toc, .search, .search-btn, .pager-label, .code-copy, .site-footer, .prose th { font-family: var(--font-sans); }
+.prose :is(h3, h4) { font-family: var(--font-serif); }

@@ -1,0 +1,46 @@
+[package]
+name = "folio"
+version = "0.1.0"
+edition = "2021"
+description = "Fast Markdown publishing, beautifully rendered."
+license = "MIT"
+readme = "README.md"
+
+[lib]
+name = "folio"
+path = "src/lib.rs"
+bench = false
+
+[[bin]]
+name = "folio"
+path = "src/main.rs"
+bench = false
+
+[[bench]]
+name = "rendering"
+harness = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+[dependencies]
+base64 = "0.23.1"
+clap = { version = "4.6.7", features = ["derive"] }
+comrak = { version = "0.59.0", default-features = false }
+minijinja = "3.1.0"
+notify = "8.2.2"
+rayon = "1.12.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+syntect = { version = "5.3.0", default-features = false, features = ["default-onig"] }
+thiserror = "2.0.21"
+toml = "1.2.1"
+two-face = { version = "0.5.2", default-features = false, features = ["syntect-onig"] }
+walkdir = "2.5.0"
+
+[dev-dependencies]
+assert_cmd = "2.2.2"
+criterion = "0.8.2"
+tempfile = "3.27.0"

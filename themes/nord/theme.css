@@ -1,0 +1,44 @@
+/* Nord — cool arctic blues, after the Nord palette. */
+
+:root {
+  color-scheme: dark;
+
+  --bg: #2e3440;
+  --bg-raised: #2b313c;
+  --surface: #353c4a;
+  --surface-2: #3f4758;
+  --border: rgba(216, 222, 233, 0.1);
+  --border-strong: rgba(216, 222, 233, 0.2);
+  --shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(216, 222, 233, 0.04);
+
+  --text: #d8dee9;
+  --text-strong: #eceff4;
+  --muted: #a9b3c5;
+  --faint: #7b879c;
+
+  --accent: #88c0d0;
+  --accent-text: var(--accent);
+  --accent-contrast: #20252e;
+  --link: var(--accent);
+
+  --code-bg: #292e39;
+  --code-text: #d8dee9;
+  --code-inline: #ebcb8b;
+  --syn-comment: #7b879c;
+  --syn-punct: #a9b3c5;
+  --syn-string: #a3be8c;
+  --syn-number: #d08770;
+  --syn-keyword: #81a1c1;
+  --syn-type: #8fbcbb;
+  --syn-function: #88c0d0;
+  --syn-tag: #bf616a;
+  --syn-attr: #b48ead;
+  --syn-param: #ebcb8b;
+  --syn-variable: #d8dee9;
+
+  --callout-note: #81a1c1;
+  --callout-tip: #a3be8c;
+  --callout-important: #b48ead;
+  --callout-warning: #ebcb8b;
+  --callout-caution: #d98a92;
+}

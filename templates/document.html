@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}" data-theme="{{ theme }}" data-mode="{{ mode }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ site_title }}</title>
+{%- if description %}
+<meta name="description" content="{{ description }}">
+{%- endif %}
+<meta name="generator" content="Folio {{ version }}">
+<link rel="icon" href="data:,">
+<style>{{ css|safe }}</style>
+<script>document.documentElement.classList.add("js")</script>
+</head>
+<body>
+<a class="skip-link" href="#content">Skip to content</a>
+<div class="progress" aria-hidden="true"></div>
+<header class="topbar">
+  {%- if is_site %}
+  <button class="icon-btn menu-btn" type="button" aria-label="Toggle navigation" aria-expanded="false">
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+  </button>
+  {%- endif %}
+  <a class="brand" href="#{{ pages[0].id }}" data-site-title="{{ site_title }}"><span class="brand-mark" aria-hidden="true"></span><span class="brand-name">{{ site_title }}</span></a>
+  <span class="topbar-spacer"></span>
+  {%- if search_json %}
+  <button class="search-btn" type="button" aria-label="Search" aria-haspopup="dialog">
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <span class="search-btn-label">Search</span>
+    <kbd class="search-btn-key">/</kbd>
+  </button>
+  {%- endif %}
+</header>
+<div class="shell">
+  {%- if is_site %}
+  <nav class="sidebar" aria-label="Documentation">{{ sidebar|safe }}</nav>
+  <div class="scrim" aria-hidden="true"></div>
+  {%- endif %}
+  <main id="content">
+    {%- for page in pages %}
+    <section class="page{% if loop.first %} active{% endif %}{% if not page.toc %} no-toc{% endif %}"{% if page.id %} id="{{ page.id }}"{% endif %} data-title="{{ page.title }}">
+      <article class="prose">
+{{ page.html|safe }}
+        {%- if page.prev or page.next %}
+        <nav class="pager" aria-label="Pages">
+          {%- if page.prev %}
+          <a class="pager-prev" href="#{{ page.prev.id }}"><span class="pager-label">Previous</span><span class="pager-title">{{ page.prev.title }}</span></a>
+          {%- else %}
+          <span></span>
+          {%- endif %}
+          {%- if page.next %}
+          <a class="pager-next" href="#{{ page.next.id }}"><span class="pager-label">Next</span><span class="pager-title">{{ page.next.title }}</span></a>
+          {%- endif %}
+        </nav>
+        {%- endif %}
+      </article>
+      {%- if page.toc %}
+      <aside class="toc" aria-label="On this page">
+        <p class="toc-title">On this page</p>
+        {{ page.toc|safe }}
+      </aside>
+      {%- endif %}
+    </section>
+    {%- endfor %}
+    <footer class="site-footer">
+      {%- if footer %}<p>{{ footer }}</p>{% else %}<p>Built with Folio</p>{% endif %}
+    </footer>
+  </main>
+</div>
+{%- if search_json %}
+<div class="search" role="dialog" aria-modal="true" aria-label="Search" hidden>
+  <div class="search-panel">
+    <div class="search-field">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input class="search-input" type="text" placeholder="Search…" aria-label="Search" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <kbd>Esc</kbd>
+    </div>
+    <ul class="search-results" role="listbox"></ul>
+    <p class="search-hint">Type to search headings and text.</p>
+  </div>
+</div>
+<script type="application/json" id="folio-search-index">{{ search_json|safe }}</script>
+{%- endif %}
+<script>{{ js|safe }}</script>
+</body>
+</html>

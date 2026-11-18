@@ -1,0 +1,44 @@
+/* Daylight — crisp, bright and neutral. */
+
+:root {
+  color-scheme: light;
+
+  --bg: #ffffff;
+  --bg-raised: #fbfbfc;
+  --surface: #f5f6f8;
+  --surface-2: #eceef2;
+  --border: rgba(15, 23, 42, 0.09);
+  --border-strong: rgba(15, 23, 42, 0.17);
+  --shadow: 0 24px 60px -16px rgba(15, 23, 42, 0.28), 0 0 0 1px rgba(15, 23, 42, 0.04);
+
+  --text: #343b4a;
+  --text-strong: #0d1220;
+  --muted: #5d6677;
+  --faint: #8a93a3;
+
+  --accent: #2b59e0;
+  --accent-text: var(--accent);
+  --accent-contrast: #ffffff;
+  --link: var(--accent);
+
+  --code-bg: #f7f8fa;
+  --code-text: #2a3040;
+  --code-inline: #a3324f;
+  --syn-comment: #7d8696;
+  --syn-punct: #5f6878;
+  --syn-string: #1a7f4b;
+  --syn-number: #b4530c;
+  --syn-keyword: #2b59e0;
+  --syn-type: #0b7285;
+  --syn-function: #7a3fc9;
+  --syn-tag: #c2284d;
+  --syn-attr: #8a5a00;
+  --syn-param: #9a4a1c;
+  --syn-variable: #2a3040;
+
+  --callout-note: #2b59e0;
+  --callout-tip: #14804a;
+  --callout-important: #7a3fc9;
+  --callout-warning: #a96a00;
+  --callout-caution: #cf2f3f;
+}
