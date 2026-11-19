@@ -202,3 +202,108 @@ fn watch_mode_rebuilds_on_change() {
     assert!(built, "initial build did not happen");
     assert!(rebuilt, "the change was not picked up");
 }
+
+#[test]
+fn malformed_markdown_builds_with_warnings() {
+    let dir = TempDir::new().unwrap();
+    fs::write(
+        dir.path().join("doc.md"),
+        "---\ntitle: Doc\norder: soon\n---\n# Doc\n\n![logo](missing.png)\n\n```rust\nfn main() {}\n",
+    )
+    .unwrap();
+    let (ok, stdout, stderr) = run(folio().current_dir(&dir).arg("doc.md"));
+    assert!(ok, "{stderr}");
+    assert!(stdout.contains("3 warnings"), "{stdout}");
+    // Lines are counted from the top of the file, front matter included.
+    assert!(stderr.contains("doc.md:3: `order` must be a whole number"), "{stderr}");
+    assert!(stderr.contains("doc.md:7: image `missing.png` not found"), "{stderr}");
+    assert!(stderr.contains("doc.md:9: code block opened with ``` is never closed"), "{stderr}");
+
+    // `--quiet` hides the status line but not the warnings.
+    let (ok, stdout, stderr) = run(folio().current_dir(&dir).args(["doc.md", "-q"]));
+    assert!(ok && stdout.is_empty());
+    assert!(stderr.contains("warning:"), "{stderr}");
+}
+
+#[test]
+fn broken_links_between_pages_are_reported() {
+    let dir = TempDir::new().unwrap();
+    let docs = dir.path().join("docs");
+    fs::create_dir(&docs).unwrap();
+    fs::write(docs.join("index.md"), "# Home\n\n[ok](guide.md) [gone](missing.md) [site](https://x.dev/a.md)\n").unwrap();
+    fs::write(docs.join("guide.md"), "# Guide\n").unwrap();
+    let (ok, _, stderr) = run(folio().current_dir(&dir).args(["build", "docs"]));
+    assert!(ok, "{stderr}");
+    assert!(stderr.contains("index.md:3: broken link: `missing.md`"), "{stderr}");
+    assert_eq!(stderr.matches("warning:").count(), 1, "{stderr}");
+}
+
+#[test]
+fn non_utf8_input_is_explained() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("latin1.md"), b"# Caf\xe9\n").unwrap();
+    let (ok, _, stderr) = run(folio().current_dir(&dir).arg("latin1.md"));
+    assert!(!ok);
+    assert!(stderr.contains("latin1.md: not valid UTF-8 (invalid byte at offset 5)"), "{stderr}");
+}
+
+#[test]
+fn strict_mode_fails_on_warnings_without_writing_output() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("doc.md"), "# Doc\n\n```rust\nfn main() {}\n").unwrap();
+    let (ok, _, stderr) = run(folio().current_dir(&dir).args(["doc.md", "--strict"]));
+    assert!(!ok);
+    assert!(stderr.contains("build failed in strict mode: 1 warning — no output written"), "{stderr}");
+    assert!(stderr.contains("doc.md:3: code block opened with ``` is never closed"), "{stderr}");
+    assert!(!dir.path().join("doc.html").exists());
+
+    fs::write(dir.path().join("clean.md"), "# Clean\n").unwrap();
+    let (ok, _, stderr) = run(folio().current_dir(&dir).args(["clean.md", "--strict"]));
+    assert!(ok, "{stderr}");
+    assert!(dir.path().join("clean.html").exists());
+}
+
+#[test]
+fn output_that_would_destroy_input_is_refused() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("a.md"), "# A\n").unwrap();
+    let (ok, _, stderr) = run(folio().current_dir(&dir).args(["a.md", "-o", "a.md"]));
+    assert!(!ok);
+    assert!(stderr.contains("output a.md is an input Markdown file"), "{stderr}");
+    assert_eq!(fs::read_to_string(dir.path().join("a.md")).unwrap(), "# A\n");
+
+    fs::create_dir(dir.path().join("site")).unwrap();
+    let (ok, _, stderr) = run(folio().current_dir(&dir).args(["a.md", "-o", "site"]));
+    assert!(!ok);
+    assert!(stderr.contains("output site is a directory — pass a file path such as site/index.html"), "{stderr}");
+}
+
+#[test]
+fn cli_errors_suggest_a_fix() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("a.md"), "# A\n").unwrap();
+
+    let (ok, _, stderr) = run(folio().current_dir(&dir).args(["a.md", "--theme", "midnite"]));
+    assert!(!ok);
+    assert!(stderr.contains("did you mean `midnight`?"), "{stderr}");
+
+    let (ok, _, stderr) = run(folio().current_dir(&dir).args(["a.md", "-c", "nope.toml"]));
+    assert!(!ok);
+    assert!(stderr.contains("config file not found: nope.toml"), "{stderr}");
+
+    fs::write(dir.path().join("folio.toml"), "toc_depth = 9\n").unwrap();
+    let (ok, _, stderr) = run(folio().current_dir(&dir).arg("a.md"));
+    assert!(!ok);
+    assert!(stderr.contains("`toc_depth` must be between 1 and 6, got 9"), "{stderr}");
+}
+
+#[test]
+fn site_of_only_drafts_says_so() {
+    let dir = TempDir::new().unwrap();
+    let docs = dir.path().join("docs");
+    fs::create_dir(&docs).unwrap();
+    fs::write(docs.join("a.md"), "---\ndraft: true\n---\n# A\n").unwrap();
+    let (ok, _, stderr) = run(folio().current_dir(&dir).args(["build", "docs"]));
+    assert!(!ok);
+    assert!(stderr.contains("its only Markdown file is a draft"), "{stderr}");
+}

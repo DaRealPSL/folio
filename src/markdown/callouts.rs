@@ -3,7 +3,11 @@
 use comrak::nodes::{AlertType, AstNode, NodeHtmlBlock, NodeValue};
 use comrak::{Arena, Node};
 
+use super::headings::collect_text;
+use crate::diagnostics::Warning;
 use crate::utils::escape_html;
+
+const SUPPORTED: &str = "NOTE, TIP, IMPORTANT, WARNING, CAUTION";
 
 struct Kind {
     class: &'static str,
@@ -43,7 +47,23 @@ fn kind(alert: &AlertType) -> Kind {
 }
 
 /// Replace alert nodes with Folio's callout markup, keeping their content as Markdown.
-pub fn process<'a>(arena: &'a Arena<'a>, root: Node<'a>) {
+/// Blockquotes that look like a callout of an unknown type are reported.
+pub fn process<'a>(arena: &'a Arena<'a>, root: Node<'a>, warnings: &mut Vec<Warning>) {
+    for node in root.descendants() {
+        if !matches!(node.data.borrow().value, NodeValue::BlockQuote) {
+            continue;
+        }
+        let Some(first) = node.first_child().filter(|c| matches!(c.data.borrow().value, NodeValue::Paragraph)) else {
+            continue;
+        };
+        if let Some(marker) = unknown_marker(&collect_text(first)) {
+            warnings.push(Warning::at(
+                node.data.borrow().sourcepos.start.line,
+                format!("unsupported callout type `[!{marker}]` (supported: {SUPPORTED}); rendered as a blockquote"),
+            ));
+        }
+    }
+
     let alerts: Vec<Node<'a>> = root
         .descendants()
         .filter(|node| matches!(node.data.borrow().value, NodeValue::Alert(_)))
@@ -71,6 +91,13 @@ pub fn process<'a>(arena: &'a Arena<'a>, root: Node<'a>) {
         node.insert_before(html_block(arena, "</div>\n".to_string()));
         node.detach();
     }
+}
+
+/// `[!DANGER] …` → `DANGER`.
+fn unknown_marker(text: &str) -> Option<&str> {
+    let rest = text.strip_prefix("[!")?;
+    let (marker, _) = rest.split_once(']')?;
+    (!marker.is_empty() && marker.chars().all(|c| c.is_ascii_alphabetic())).then_some(marker)
 }
 
 fn html_block<'a>(arena: &'a Arena<'a>, literal: String) -> Node<'a> {

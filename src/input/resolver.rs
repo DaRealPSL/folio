@@ -26,15 +26,14 @@ pub fn resolve(input: &Path, settings: &Settings) -> Result<Source> {
     }
 
     let files = discovery::discover(input, &settings.exclude)?;
-    let documents: Vec<Document> = files
+    let loaded: Vec<Document> = files
         .par_iter()
         .map(|rel| Document::load(&input.join(rel), rel))
-        .collect::<Result<Vec<_>>>()?
-        .into_iter()
-        .filter(|doc| !doc.meta.draft)
-        .collect();
+        .collect::<Result<Vec<_>>>()?;
+    let found = loaded.len();
+    let documents: Vec<Document> = loaded.into_iter().filter(|doc| !doc.meta.draft).collect();
     if documents.is_empty() {
-        return Err(Error::NoMarkdown(input.to_path_buf()));
+        return Err(Error::NoMarkdown { path: input.to_path_buf(), drafts: found });
     }
     Ok(Source::Directory { root: input.to_path_buf(), documents })
 }

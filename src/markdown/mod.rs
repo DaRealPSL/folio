@@ -11,6 +11,7 @@ use std::path::Path;
 pub use headings::Heading;
 pub use renderer::render;
 
+use crate::diagnostics::Warning;
 use crate::input::resolver::LinkResolver;
 use crate::navigation::search::Section;
 
@@ -50,4 +51,6 @@ pub struct RenderedDoc {
     pub headings: Vec<Heading>,
     /// Plain text split by heading, for the search index.
     pub sections: Vec<Section>,
+    /// Markdown Folio could not render as written, with lines relative to the rendered text.
+    pub warnings: Vec<Warning>,
 }

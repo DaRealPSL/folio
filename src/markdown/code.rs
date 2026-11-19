@@ -11,6 +11,7 @@ use syntect::html::{ClassStyle, ClassedHTMLGenerator};
 use syntect::parsing::{SyntaxReference, SyntaxSet};
 use syntect::util::LinesWithEndings;
 
+use crate::diagnostics::Warning;
 use crate::utils::escape_html;
 
 const CLASS_STYLE: ClassStyle = ClassStyle::SpacedPrefixed { prefix: "hl-" };
@@ -28,15 +29,37 @@ pub fn warm_up() {
     syntaxes();
 }
 
-/// Replace every code block in the tree with highlighted HTML.
-pub fn process<'a>(root: Node<'a>) {
+/// Replace every code block in the tree with highlighted HTML, reporting
+/// unclosed fences and languages that cannot be highlighted.
+pub fn process<'a>(root: Node<'a>, warnings: &mut Vec<Warning>) {
     for node in root.descendants() {
         let mut ast = node.data.borrow_mut();
+        let line = ast.sourcepos.start.line;
         if let NodeValue::CodeBlock(block) = &ast.value {
+            if block.fenced && !block.closed {
+                let fence = String::from(block.fence_char as char).repeat(block.fence_length);
+                warnings.push(Warning::at(
+                    line,
+                    format!("code block opened with {fence} is never closed; it runs to the end of the document"),
+                ));
+            }
+            if let Some(lang) = unsupported_language(&block.info) {
+                warnings.push(Warning::at(
+                    line,
+                    format!("unknown code block language `{lang}`; rendered without highlighting"),
+                ));
+            }
             let literal = render_block(&block.literal, &block.info);
             ast.value = NodeValue::HtmlBlock(NodeHtmlBlock { block_type: 6, literal });
         }
     }
+}
+
+/// The language named in a fence info string, if Folio has no syntax for it.
+fn unsupported_language(info: &str) -> Option<&str> {
+    let lang = language_token(info);
+    let plain = matches!(lang.to_ascii_lowercase().as_str(), "text" | "plain" | "plaintext" | "txt");
+    (!lang.is_empty() && !plain && find_syntax(lang, "").is_none()).then_some(lang)
 }
 
 /// Render one code block: a language label, a copy button and the highlighted code.
@@ -124,6 +147,15 @@ mod tests {
     fn detects_language_from_first_line() {
         let html = render_block("#!/bin/bash\necho hi\n", "");
         assert!(html.contains("hl-"), "{html}");
+    }
+
+    #[test]
+    fn reports_unsupported_languages() {
+        assert_eq!(unsupported_language("nosuchlang"), Some("nosuchlang"));
+        assert_eq!(unsupported_language("rust,ignore"), None);
+        assert_eq!(unsupported_language("Shell"), None);
+        assert_eq!(unsupported_language("text"), None);
+        assert_eq!(unsupported_language(""), None);
     }
 
     #[test]

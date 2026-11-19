@@ -115,3 +115,43 @@ fn empty_document() {
     assert_eq!(doc.html, "");
     assert!(doc.headings.is_empty() && doc.sections.is_empty());
 }
+
+fn warnings(markdown: &str) -> Vec<(Option<usize>, String)> {
+    render(markdown, &RenderContext::standalone())
+        .warnings
+        .into_iter()
+        .map(|w| (w.line, w.message))
+        .collect()
+}
+
+#[test]
+fn well_formed_markdown_has_no_warnings() {
+    assert_eq!(warnings(BASIC), []);
+    // The fixture deliberately uses a language Folio cannot highlight.
+    let found = warnings(COMPLEX);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].1.contains("`nosuchlanguage`"));
+}
+
+#[test]
+fn unclosed_fence_is_reported() {
+    let found = warnings("# Title\n\n```rust\nfn main() {}\n\n## Lost heading\n");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, Some(3));
+    assert!(found[0].1.contains("never closed"), "{}", found[0].1);
+}
+
+#[test]
+fn unknown_code_language_is_reported() {
+    let found = warnings("```nosuchlang\nx\n```\n\n```text\nplain\n```\n");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].1.contains("`nosuchlang`"));
+}
+
+#[test]
+fn unsupported_callout_type_is_reported() {
+    let found = warnings("> [!NOTE]\n> fine\n\n> [!DANGER]\n> Hot.\n\n> [link] text\n");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, Some(4));
+    assert!(found[0].1.contains("`[!DANGER]`"));
+}

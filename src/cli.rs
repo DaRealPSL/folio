@@ -66,6 +66,10 @@ pub struct BuildArgs {
     #[arg(long)]
     pub no_search: bool,
 
+    /// Treat every warning as an error: fail the build and write no output
+    #[arg(long)]
+    pub strict: bool,
+
     /// Suppress status output
     #[arg(short, long)]
     pub quiet: bool,
@@ -97,6 +101,7 @@ fn run_build(args: BuildArgs) -> Result<()> {
                 output: args.output.clone(),
                 no_minify: args.no_minify,
                 no_search: args.no_search,
+                strict: args.strict,
             },
         )
     };
@@ -111,10 +116,19 @@ fn run_build(args: BuildArgs) -> Result<()> {
 
 fn build_and_report(input: &Path, settings: &Settings, quiet: bool) -> Result<crate::BuildReport> {
     let report = crate::build(input, settings)?;
+    // Warnings are not status output: `--quiet` keeps them so problems are never hidden.
+    for diagnostic in &report.warnings {
+        eprintln!("\x1b[33mwarning:\x1b[0m {diagnostic}");
+    }
     if !quiet {
         let pages = if report.pages == 1 { "1 page".to_string() } else { format!("{} pages", report.pages) };
+        let warnings = match report.warnings.len() {
+            0 => String::new(),
+            1 => " · 1 warning".to_string(),
+            n => format!(" · {n} warnings"),
+        };
         println!(
-            "\x1b[32m✓\x1b[0m {} → \x1b[1m{}\x1b[0m  \x1b[2m{pages} · {} · {:.1?}\x1b[0m",
+            "\x1b[32m✓\x1b[0m {} → \x1b[1m{}\x1b[0m  \x1b[2m{pages} · {} · {:.1?}{warnings}\x1b[0m",
             input.display(),
             report.output.display(),
             human_size(report.bytes),

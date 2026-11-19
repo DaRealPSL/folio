@@ -5,6 +5,7 @@
 
 pub mod cli;
 pub mod config;
+pub mod diagnostics;
 pub mod error;
 pub mod input;
 pub mod markdown;
@@ -19,6 +20,7 @@ use std::time::{Duration, Instant};
 use rayon::prelude::*;
 
 pub use config::Settings;
+pub use diagnostics::{Diagnostic, Warning};
 pub use error::{Error, Result};
 
 use input::resolver::{LinkResolver, Source};
@@ -33,6 +35,8 @@ pub struct Generated {
     pub title: String,
     pub pages: usize,
     pub is_site: bool,
+    /// Markdown that was rendered with a fallback, in page order.
+    pub warnings: Vec<Diagnostic>,
 }
 
 /// Summary of a completed build.
@@ -42,6 +46,7 @@ pub struct BuildReport {
     pub pages: usize,
     pub bytes: usize,
     pub elapsed: Duration,
+    pub warnings: Vec<Diagnostic>,
 }
 
 /// Render a single Markdown string into a complete, self-contained HTML document.
@@ -64,18 +69,43 @@ pub fn generate(input: &Path, settings: &Settings) -> Result<Generated> {
 /// Generate and write the output file.
 pub fn build(input: &Path, settings: &Settings) -> Result<BuildReport> {
     let started = Instant::now();
-    let generated = generate(input, settings)?;
     let output = match &settings.output {
         Some(path) => path.clone(),
         None => default_output(input),
     };
+    check_output(input, &output)?;
+    let generated = generate(input, settings)?;
+    if settings.strict && !generated.warnings.is_empty() {
+        return Err(Error::Strict(generated.warnings));
+    }
     output::writer::write(&output, &generated.html)?;
     Ok(BuildReport {
         output,
         pages: generated.pages,
         bytes: generated.html.len(),
         elapsed: started.elapsed(),
+        warnings: generated.warnings,
     })
+}
+
+/// Refuse output paths that cannot be written or would destroy a source file.
+fn check_output(input: &Path, output: &Path) -> Result<()> {
+    if output.is_dir() {
+        return Err(Error::OutputIsDirectory(output.to_path_buf()));
+    }
+    let (Ok(input), Ok(target)) = (input.canonicalize(), output.canonicalize()) else {
+        // The output does not exist yet, so it cannot be a source file.
+        return Ok(());
+    };
+    let overwrites_source = if input.is_dir() {
+        target.starts_with(&input) && input::discovery::is_markdown(&target)
+    } else {
+        target == input
+    };
+    if overwrites_source {
+        return Err(Error::OutputIsInput(output.to_path_buf()));
+    }
+    Ok(())
 }
 
 /// `README.md` → `README.html`, `./docs` → `docs.html` (in the working directory).
@@ -88,6 +118,16 @@ pub fn default_output(input: &Path) -> PathBuf {
     };
     let stem = stem.and_then(|s| s.to_str()).unwrap_or("index");
     PathBuf::from(format!("{stem}.html"))
+}
+
+/// Front matter and rendering warnings of a document, with lines counted from the top of its file.
+fn diagnostics(doc: &input::document::Document, rendered: &markdown::RenderedDoc) -> Vec<Diagnostic> {
+    let front = doc.warnings.iter().cloned();
+    let body = rendered.warnings.iter().map(|w| w.clone().offset(doc.line_offset));
+    front
+        .chain(body)
+        .map(|warning| Diagnostic { path: doc.source.clone(), warning })
+        .collect()
 }
 
 fn generate_single(
@@ -103,6 +143,7 @@ fn generate_single(
         embed_images: settings.embed_images,
     };
     let rendered = markdown::render(&doc.content, &ctx);
+    let warnings = diagnostics(doc, &rendered);
     let title = settings
         .title
         .clone()
@@ -133,7 +174,7 @@ fn generate_single(
         search_json,
     };
     let html = assembler::assemble(view, settings)?;
-    Ok(Generated { html, title, pages: 1, is_site: false })
+    Ok(Generated { html, title, pages: 1, is_site: false, warnings })
 }
 
 fn generate_site(
@@ -160,6 +201,8 @@ fn generate_site(
             markdown::render(&doc.content, &ctx)
         })
         .collect();
+    let warnings: Vec<Diagnostic> =
+        documents.iter().zip(&rendered).flat_map(|(doc, r)| diagnostics(doc, r)).collect();
 
     let titles: Vec<String> = documents
         .iter()
@@ -235,5 +278,5 @@ fn generate_site(
         search_json,
     };
     let html = assembler::assemble(view, settings)?;
-    Ok(Generated { html, title: site_title, pages: count, is_site: true })
+    Ok(Generated { html, title: site_title, pages: count, is_site: true, warnings })
 }

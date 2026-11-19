@@ -47,6 +47,7 @@ pub struct Overrides {
     pub output: Option<PathBuf>,
     pub no_minify: bool,
     pub no_search: bool,
+    pub strict: bool,
 }
 
 /// Fully resolved settings used by the build pipeline.
@@ -64,6 +65,8 @@ pub struct Settings {
     pub footer: Option<String>,
     pub lang: String,
     pub exclude: Vec<String>,
+    /// Fail the build, without writing output, if any warning is reported.
+    pub strict: bool,
     /// The config file these settings came from, if any.
     pub config_path: Option<PathBuf>,
 }
@@ -83,6 +86,7 @@ impl Default for Settings {
             footer: None,
             lang: "en".to_string(),
             exclude: Vec::new(),
+            strict: false,
             config_path: None,
         }
     }
@@ -96,6 +100,9 @@ impl Settings {
             Some(path) => Some(path.to_path_buf()),
             None => discover(input),
         };
+        if let Some(path) = explicit.filter(|path| !path.is_file()) {
+            return Err(Error::ConfigNotFound(path.to_path_buf()));
+        }
         let file = match &config_path {
             Some(path) => parse_file(path)?,
             None => FileConfig::default(),
@@ -132,6 +139,7 @@ impl Settings {
             footer: file.footer,
             lang: file.lang.unwrap_or(defaults.lang),
             exclude: file.exclude,
+            strict: overrides.strict,
             config_path,
         }
     }
@@ -151,10 +159,75 @@ fn discover(input: &Path) -> Option<PathBuf> {
 
 fn parse_file(path: &Path) -> Result<FileConfig> {
     let text = std::fs::read_to_string(path).map_err(|e| Error::io(path, e))?;
-    toml::from_str(&text).map_err(|e| Error::Config {
-        path: path.to_path_buf(),
-        message: e.message().to_string(),
-    })
+    let invalid = |message: String| Error::Config { path: path.to_path_buf(), message };
+    let file: FileConfig = toml::from_str(&text).map_err(|e| invalid(describe_toml_error(&text, &e)))?;
+    file.validate().map_err(invalid)?;
+    Ok(file)
+}
+
+/// Every key `folio.toml` accepts.
+const KEYS: &[&str] = &[
+    "title", "description", "theme", "output", "minify", "search", "toc_depth", "embed_images", "accent", "footer",
+    "lang", "exclude",
+];
+
+/// Turn a TOML error into `line N: <what is wrong>`, in terms of config keys
+/// rather than Rust types.
+fn describe_toml_error(text: &str, error: &toml::de::Error) -> String {
+    let message = error.message().trim();
+    let located = error.span().map(|span| {
+        let before = &text[..span.start.min(text.len())];
+        let line = before.matches('\n').count() + 1;
+        let line_text = text.lines().nth(line - 1).unwrap_or("");
+        (line, line_text)
+    });
+
+    let unknown = message
+        .strip_prefix("unknown field `")
+        .and_then(|rest| rest.split_once('`'))
+        .map(|(key, _)| key);
+    let detail = if let Some(key) = unknown {
+        let suggestion = crate::utils::did_you_mean(key, KEYS.iter().copied())
+            .map(|s| format!("did you mean `{s}`? "))
+            .unwrap_or_default();
+        format!("unknown key `{key}` — {suggestion}(valid keys: {})", KEYS.join(", "))
+    } else {
+        let message = message
+            .replace("expected u8", "expected a whole number")
+            .replace("expected i64", "expected a whole number")
+            .replace("expected a sequence", "expected a list such as [\"drafts\"]");
+        // Name the key the bad value belongs to, when it is on a `key = value` line.
+        let key = located
+            .and_then(|(_, line)| line.split_once('='))
+            .map(|(key, _)| key.trim().trim_matches('"'))
+            .filter(|key| KEYS.contains(key));
+        match key {
+            Some(key) => format!("`{key}`: {message}"),
+            None => message,
+        }
+    };
+    match located {
+        Some((line, _)) => format!("line {line}: {detail}"),
+        None => detail,
+    }
+}
+
+impl FileConfig {
+    /// Check values whose type is right but whose content is not.
+    fn validate(&self) -> std::result::Result<(), String> {
+        if let Some(depth) = self.toc_depth.filter(|d| !(1..=6).contains(d)) {
+            return Err(format!("`toc_depth` must be between 1 and 6, got {depth}"));
+        }
+        if let Some(accent) = self.accent.as_deref().filter(|a| !is_safe_css_value(a)) {
+            return Err(format!(
+                "`accent` must be a CSS colour such as \"#7aa2f7\" or \"rgb(122, 162, 247)\", got {accent:?}"
+            ));
+        }
+        if self.theme.as_deref().is_some_and(|t| t.trim().is_empty()) {
+            return Err("`theme` must not be empty; remove the key to use the default theme".to_string());
+        }
+        Ok(())
+    }
 }
 
 /// The accent colour is spliced into CSS, so only allow characters that can
@@ -182,6 +255,35 @@ mod tests {
     #[test]
     fn unknown_keys_are_rejected() {
         assert!(toml::from_str::<FileConfig>("colour = 1").is_err());
+    }
+
+    fn config_error(text: &str) -> String {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("folio.toml");
+        std::fs::write(&path, text).unwrap();
+        parse_file(&path).unwrap_err().to_string()
+    }
+
+    #[test]
+    fn config_errors_name_the_line_and_key() {
+        let message = config_error("title = \"A\"\ntheem = \"paper\"\n");
+        assert!(message.contains("line 2: unknown key `theem` — did you mean `theme`?"), "{message}");
+
+        let message = config_error("toc_depth = \"deep\"\n");
+        assert!(message.contains("line 1: `toc_depth`: invalid type: string \"deep\", expected a whole number"), "{message}");
+    }
+
+    #[test]
+    fn out_of_range_values_are_rejected() {
+        assert!(config_error("toc_depth = 9").contains("between 1 and 6, got 9"));
+        assert!(config_error("accent = \"red;}body{display:none\"").contains("`accent` must be a CSS colour"));
+        assert!(config_error("theme = \"\"").contains("`theme` must not be empty"));
+    }
+
+    #[test]
+    fn missing_explicit_config_is_reported() {
+        let err = Settings::load(Path::new("doc.md"), Some(Path::new("nope.toml")), Overrides::default()).unwrap_err();
+        assert_eq!(err.to_string(), "config file not found: nope.toml — check the path passed to --config");
     }
 
     #[test]

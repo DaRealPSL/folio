@@ -29,9 +29,22 @@ pub fn load(name: &str) -> Result<Theme> {
         return Ok(layer(&theme_name, &css, &js));
     }
 
+    // A name with a separator or leading dot was meant as a directory.
+    let looks_like_path = name.contains('/') || name.contains('\\') || name.starts_with('.');
+    if dir.is_dir() || looks_like_path {
+        let problem = if dir.is_dir() {
+            "has no theme.css — a custom theme needs at least that file (theme.js is optional)"
+        } else {
+            "does not exist"
+        };
+        return Err(Error::ThemeDirectory { path: dir.to_path_buf(), problem });
+    }
+
+    let names = assets::BUILTIN.iter().map(|t| t.name);
     Err(Error::ThemeNotFound {
         name: name.to_string(),
-        available: assets::BUILTIN.iter().map(|t| t.name).collect::<Vec<_>>().join(", "),
+        suggestion: crate::utils::did_you_mean(name, names.clone()),
+        available: names.collect::<Vec<_>>().join(", "),
     })
 }
 
@@ -59,5 +72,21 @@ mod tests {
     fn unknown_theme_lists_alternatives() {
         let message = load("no-such-theme").unwrap_err().to_string();
         assert!(message.contains("midnight") && message.contains("paper"));
+        assert!(!message.contains("did you mean"), "{message}");
+    }
+
+    #[test]
+    fn misspelled_theme_gets_a_suggestion() {
+        let message = load("midnite").unwrap_err().to_string();
+        assert!(message.contains("did you mean `midnight`?"), "{message}");
+    }
+
+    #[test]
+    fn theme_paths_explain_what_is_missing() {
+        let message = load("./no/such/dir").unwrap_err().to_string();
+        assert!(message.contains("does not exist"), "{message}");
+        let dir = std::env::temp_dir();
+        let message = load(dir.to_str().unwrap()).unwrap_err().to_string();
+        assert!(message.contains("has no theme.css"), "{message}");
     }
 }

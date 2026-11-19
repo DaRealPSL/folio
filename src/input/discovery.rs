@@ -31,7 +31,12 @@ pub fn discover(root: &Path, exclude: &[String]) -> Result<Vec<PathBuf>> {
     for entry in WalkDir::new(root).follow_links(true).into_iter().filter_entry(keep) {
         let entry = entry.map_err(|e| {
             let path = e.path().unwrap_or(root).to_path_buf();
-            Error::io(path, e.into())
+            // walkdir's own message repeats the path; keep only the OS error.
+            let source = match e.io_error() {
+                Some(io) => std::io::Error::new(io.kind(), io.to_string()),
+                None => std::io::Error::other("symbolic link loop"),
+            };
+            Error::io(path, source)
         })?;
         if entry.file_type().is_file() && is_markdown(entry.path()) {
             files.push(entry.path().strip_prefix(root).unwrap_or(entry.path()).to_path_buf());
