@@ -239,6 +239,83 @@ fn broken_links_between_pages_are_reported() {
 }
 
 #[test]
+fn broken_links_in_a_site_explain_the_cause() {
+    let dir = TempDir::new().unwrap();
+    let docs = dir.path().join("docs");
+    fs::create_dir_all(docs.join("01-guide")).unwrap();
+    fs::create_dir_all(docs.join("files")).unwrap();
+    fs::write(docs.join("files/notes.txt"), "notes").unwrap();
+    fs::write(docs.join("01-guide/01-install.md"), "# Install\n\n## Requirements\n").unwrap();
+    fs::write(docs.join("draft.md"), "---\ndraft: true\n---\n# Draft\n").unwrap();
+    fs::write(
+        docs.join("index.md"),
+        "# Home\n\n\
+         [ok](01-guide/01-install.md#requirements) [file](files/notes.txt)\n\
+         [anchor](01-guide/01-install.md#requirement)\n\
+         [moved](guide/install.md)\n\
+         [draft](draft.md)\n\
+         [outside](../README.md)\n\
+         [pdf](files/report.pdf)\n\
+         ![folder](files)\n",
+    )
+    .unwrap();
+    let (ok, _, stderr) = run(folio().current_dir(&dir).args(["build", "docs"]));
+    assert!(ok, "{stderr}");
+    let expected = [
+        "index.md:4: broken link: `01-guide/01-install.md#requirement` — the page has no heading `#requirement` — did you mean `#requirements`?",
+        "index.md:5: broken link: `guide/install.md` not found — did you mean `01-guide/01-install.md`?",
+        "index.md:6: broken link: `draft.md` is a draft or excluded from the site, so it is not a page",
+        "index.md:7: broken link: `../README.md` points outside the documentation directory",
+        "index.md:8: broken link: `files/report.pdf` not found at ",
+        "index.md:9: image `files` is a directory (",
+    ];
+    for line in expected {
+        assert!(stderr.contains(line), "missing {line:?} in:\n{stderr}");
+    }
+    assert_eq!(stderr.matches("warning:").count(), expected.len(), "{stderr}");
+}
+
+#[test]
+fn single_file_links_and_images_are_checked() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("other.md"), "# Other\n").unwrap();
+    fs::write(dir.path().join("My Logo.svg"), "<svg xmlns=\"http://www.w3.org/2000/svg\"/>").unwrap();
+    fs::write(
+        dir.path().join("doc.md"),
+        "# Doc\n\n[ok](other.md) [gone](missing.md) ![logo](My%20Logo.svg) ![gone](img/none.png)\n",
+    )
+    .unwrap();
+    let (ok, _, stderr) = run(folio().current_dir(&dir).arg("doc.md"));
+    assert!(ok, "{stderr}");
+    assert!(stderr.contains("doc.md:3: broken link: `missing.md` not found"), "{stderr}");
+    assert!(stderr.contains("doc.md:3: image `img/none.png` not found"), "{stderr}");
+    assert_eq!(stderr.matches("warning:").count(), 2, "{stderr}");
+    let html = fs::read_to_string(dir.path().join("doc.html")).unwrap();
+    assert!(html.contains("data:image/svg+xml;base64,"), "encoded image path is embedded");
+}
+
+#[test]
+fn invalid_paths_are_explained() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("README.md"), "# Readme\n").unwrap();
+
+    let (ok, _, stderr) = run(folio().current_dir(&dir).arg("READNE.md"));
+    assert!(!ok);
+    assert!(stderr.contains("input not found: READNE.md — did you mean README.md?"), "{stderr}");
+
+    let (ok, _, stderr) = run(folio().current_dir(&dir).arg("nodir/README.md"));
+    assert!(!ok);
+    assert!(stderr.contains("input not found: nodir/README.md — directory nodir does not exist"), "{stderr}");
+
+    let (ok, _, stderr) = run(folio().current_dir(&dir).args(["README.md", "-o", "README.md/out.html"]));
+    assert!(!ok);
+    assert!(
+        stderr.contains("cannot write output README.md/out.html: README.md is a file, not a directory"),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn non_utf8_input_is_explained() {
     let dir = TempDir::new().unwrap();
     fs::write(dir.path().join("latin1.md"), b"# Caf\xe9\n").unwrap();
@@ -306,4 +383,60 @@ fn site_of_only_drafts_says_so() {
     let (ok, _, stderr) = run(folio().current_dir(&dir).args(["build", "docs"]));
     assert!(!ok);
     assert!(stderr.contains("its only Markdown file is a draft"), "{stderr}");
+}
+
+#[test]
+fn safe_mode_neutralizes_untrusted_markdown() {
+    let dir = TempDir::new().unwrap();
+    let docs = dir.path().join("docs");
+    fs::create_dir(&docs).unwrap();
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"/>";
+    fs::write(dir.path().join("secret.svg"), svg).unwrap();
+    fs::write(docs.join("inside.svg"), svg).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(dir.path().join("secret.svg"), docs.join("linked.svg")).unwrap();
+    fs::write(
+        docs.join("doc.md"),
+        "# Doc\n\n\
+         <script>alert(1)</script>\n\n\
+         Press <kbd>Ctrl</kbd> or <b onclick=\"steal()\">click</b> [me](javascript:alert(2)) [ok](https://x.dev)\n\n\
+         ![in](inside.svg) ![out](../secret.svg) ![link](linked.svg)\n\n\
+         ```rust\nfn main() {}\n```\n",
+    )
+    .unwrap();
+
+    // Default: the author is trusted and everything passes through.
+    let (ok, _, stderr) = run(folio().current_dir(&dir).args(["docs/doc.md", "-o", "trusted.html"]));
+    assert!(ok, "{stderr}");
+    let trusted = fs::read_to_string(dir.path().join("trusted.html")).unwrap();
+    assert!(trusted.contains("<script>alert(1)</script>"));
+    assert!(trusted.contains("onclick=\"steal()\""));
+    assert!(trusted.contains("href=\"javascript:alert(2)\""));
+
+    let (ok, _, stderr) = run(folio().current_dir(&dir).args(["docs/doc.md", "-o", "safe.html", "--safe"]));
+    assert!(ok, "{stderr}");
+    let safe = fs::read_to_string(dir.path().join("safe.html")).unwrap();
+    // The search index holds the text as JSON (with `</` escaped), which is inert.
+    assert!(!safe.contains("<script>alert(1)</script>"), "script survived");
+    assert!(!safe.contains("onclick=\"steal()\""), "event handler survived");
+    assert!(safe.contains("&lt;b onclick=&quot;steal()&quot;&gt;"), "blocked markup is shown as text");
+    assert!(!safe.contains("javascript:alert"), "javascript: link survived");
+    assert!(safe.contains("<kbd>Ctrl</kbd>"), "plain tags are kept");
+    assert!(safe.contains("href=\"https://x.dev\""));
+    assert!(safe.contains("class=\"anchor\""), "Folio's own markup is unaffected");
+    assert!(safe.contains("class=\"code-block\""));
+    assert_eq!(safe.matches("data:image/svg+xml;base64,").count(), 1, "only the image inside docs/ is embedded");
+
+    assert!(stderr.contains("doc.md:3: raw HTML `<script>` is not allowed in safe mode"), "{stderr}");
+    assert!(stderr.contains("doc.md:5: raw HTML `<b onclick=\"steal()\">`"), "{stderr}");
+    assert!(stderr.contains("doc.md:5: link target `javascript:alert(2)` uses a scheme that is not allowed"), "{stderr}");
+    assert!(stderr.contains("image `../secret.svg` resolves outside the documentation directory"), "{stderr}");
+    #[cfg(unix)]
+    assert!(stderr.contains("image `linked.svg` resolves outside the documentation directory"), "{stderr}");
+
+    // `safe = true` in folio.toml does the same.
+    fs::write(docs.join("folio.toml"), "safe = true\n").unwrap();
+    let (ok, _, stderr) = run(folio().current_dir(&dir).args(["docs/doc.md", "-o", "config.html"]));
+    assert!(ok, "{stderr}");
+    assert!(!fs::read_to_string(dir.path().join("config.html")).unwrap().contains("<script>alert(1)</script>"));
 }

@@ -71,6 +71,7 @@ Run `folio --help` for every option.
 - Numeric prefixes such as `01-install.md` set the order and are dropped from titles and URLs.
 - Links between Markdown files (`[usage](../guide/usage.md#options)`) are rewritten to in-page routes.
 - Local images are embedded as data URIs.
+- Broken links are reported as warnings with the file and line: missing pages and files, links to drafts or outside the docs directory, and `#anchors` with no matching heading. Missing images are reported the same way. Pass `--strict` to fail the build on any warning.
 - Hidden files, `node_modules` and `target` are skipped.
 
 A page can start with optional front matter:
@@ -103,6 +104,7 @@ minify = true                 # minify the embedded CSS and JavaScript
 search = true                 # embed the search index
 embed_images = true           # inline local images as data URIs
 exclude = ["drafts", "internal/notes.md"]
+safe = false                  # treat Markdown authors as untrusted (see Security)
 ```
 
 ### Themes
@@ -122,7 +124,30 @@ folio README.md --theme ./my-theme
 
 ### Markdown
 
-CommonMark plus the GitHub extensions: tables, task lists, strikethrough, autolinks, footnotes and callouts (`> [!NOTE]`, `> [!TIP]`, `> [!IMPORTANT]`, `> [!WARNING]`, `> [!CAUTION]`). Raw HTML is passed through. Code blocks are highlighted for roughly 200 languages; a block without a language is detected from its first line (for example a shebang).
+CommonMark plus the GitHub extensions: tables, task lists, strikethrough, autolinks, footnotes and callouts (`> [!NOTE]`, `> [!TIP]`, `> [!IMPORTANT]`, `> [!WARNING]`, `> [!CAUTION]`). Raw HTML is passed through unless you build with `--safe` (see [Security](#security)). Code blocks are highlighted for roughly 200 languages; a block without a language is detected from its first line (for example a shebang).
+
+### Security
+
+Folio's trust boundary is the Markdown author. **By default every author is trusted as much as the person running `folio`.** That fits documentation you or your team write; it does not fit Markdown from contributors you have not vetted, user submissions or third-party repositories.
+
+What a trusted author can do in default mode:
+
+- **Run scripts in the generated site.** Raw HTML is passed through unchanged: `<script>`, `<iframe>`, `onclick=` and other event handlers, `style` and forms all reach the output, as do `javascript:` and `data:` link targets. Anyone who opens the HTML file runs that code in the page's origin.
+- **Embed local files into the output.** An image path such as `![](../../photos/private.jpg)` is read and inlined as a data URI even when it resolves outside the documentation directory, including through symbolic links. Any image-type file the build user can read can end up in the published HTML.
+
+Build with `--safe` (or `safe = true` in `folio.toml`) when authors are not trusted. Either one turns safe mode on; neither turns the other off. Safe mode:
+
+- keeps raw HTML only when every tag in it is a plain, attribute-free tag such as `<kbd>`, `<sub>`, `<details>` or `<br>`; any other HTML is shown as text (a block as an HTML code sample) and reported as a warning;
+- allows link targets that are relative or use `http`, `https`, `mailto` or `tel`, and image targets that are relative, `http`, `https` or `data:image/…`; other targets are removed and reported;
+- embeds local images only when they resolve, after following symbolic links, inside the documentation directory (the input directory, or a single file's own directory); others are reported and left as links.
+
+Folio's own markup (heading anchors, highlighted code, callouts, navigation and search) is generated after this cleanup, and front matter, titles and search text are always HTML-escaped. Combine `--safe` with `--strict` to fail a build instead of publishing cleaned-up content.
+
+What safe mode does not cover:
+
+- **Configuration and themes are trusted.** `folio.toml`, command-line flags and custom theme directories (whose `theme.js` runs in every page) come from whoever runs the build. Do not take them from untrusted authors.
+- **The build itself is not sandboxed.** Folio reads files the build user can read, to check links and embed images. A hostile input can make a build slow or large. Run untrusted builds with limited permissions and resource limits.
+- **Hosting is your responsibility.** If the output is served from an origin that holds cookies or other sites, serve it from a separate origin, or add a `Content-Security-Policy`.
 
 ## Example
 

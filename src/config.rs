@@ -37,6 +37,8 @@ pub struct FileConfig {
     pub lang: Option<String>,
     /// Files or directories to skip, relative to the docs root.
     pub exclude: Vec<String>,
+    /// Treat Markdown authors as untrusted (default: false). See the README's Security section.
+    pub safe: Option<bool>,
 }
 
 /// Values supplied on the command line; these win over the config file.
@@ -48,6 +50,7 @@ pub struct Overrides {
     pub no_minify: bool,
     pub no_search: bool,
     pub strict: bool,
+    pub safe: bool,
 }
 
 /// Fully resolved settings used by the build pipeline.
@@ -67,6 +70,10 @@ pub struct Settings {
     pub exclude: Vec<String>,
     /// Fail the build, without writing output, if any warning is reported.
     pub strict: bool,
+    /// Render Markdown from untrusted authors: author HTML is restricted to
+    /// plain tags, unsafe URL schemes are removed and images are only embedded
+    /// from inside the documentation directory.
+    pub safe: bool,
     /// The config file these settings came from, if any.
     pub config_path: Option<PathBuf>,
 }
@@ -87,6 +94,7 @@ impl Default for Settings {
             lang: "en".to_string(),
             exclude: Vec::new(),
             strict: false,
+            safe: false,
             config_path: None,
         }
     }
@@ -140,6 +148,8 @@ impl Settings {
             lang: file.lang.unwrap_or(defaults.lang),
             exclude: file.exclude,
             strict: overrides.strict,
+            // Either source can turn safe mode on; neither can turn the other's off.
+            safe: overrides.safe || file.safe.unwrap_or(defaults.safe),
             config_path,
         }
     }
@@ -168,7 +178,7 @@ fn parse_file(path: &Path) -> Result<FileConfig> {
 /// Every key `folio.toml` accepts.
 const KEYS: &[&str] = &[
     "title", "description", "theme", "output", "minify", "search", "toc_depth", "embed_images", "accent", "footer",
-    "lang", "exclude",
+    "lang", "exclude", "safe",
 ];
 
 /// Turn a TOML error into `line N: <what is wrong>`, in terms of config keys

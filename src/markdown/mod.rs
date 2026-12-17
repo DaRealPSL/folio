@@ -5,7 +5,9 @@ pub mod code;
 pub mod headings;
 pub mod parser;
 pub mod renderer;
+pub mod safe;
 
+use std::collections::HashSet;
 use std::path::Path;
 
 pub use headings::Heading;
@@ -27,6 +29,11 @@ pub struct RenderContext<'a> {
     pub base_dir: Option<&'a Path>,
     /// Inline local images as data URIs.
     pub embed_images: bool,
+    /// The documentation directory (a single file's own directory). In safe
+    /// mode, images are only embedded from inside it.
+    pub docs_root: Option<&'a Path>,
+    /// Treat the author as untrusted: see [`safe`].
+    pub safe: bool,
 }
 
 impl RenderContext<'_> {
@@ -38,6 +45,8 @@ impl RenderContext<'_> {
             doc_rel: Path::new("document.md"),
             base_dir: None,
             embed_images: false,
+            docs_root: None,
+            safe: false,
         }
     }
 }
@@ -53,4 +62,46 @@ pub struct RenderedDoc {
     pub sections: Vec<Section>,
     /// Markdown Folio could not render as written, with lines relative to the rendered text.
     pub warnings: Vec<Warning>,
+    /// Fragments a link can target on this page: heading slugs (without the
+    /// page prefix) and `id`/`name` attributes of raw HTML.
+    pub anchors: HashSet<String>,
+    /// Links to a heading on another page, checked once every page is rendered.
+    pub fragment_links: Vec<FragmentLink>,
+}
+
+/// A link into another page of a site, such as `install.md#requirements`.
+#[derive(Debug, Clone)]
+pub struct FragmentLink {
+    /// 1-based line of the link, relative to the rendered text.
+    pub line: usize,
+    /// The URL as written.
+    pub url: String,
+    /// Page id of the target.
+    pub page: String,
+    /// Decoded fragment, matched against the target's [`RenderedDoc::anchors`].
+    pub fragment: String,
+}
+
+impl FragmentLink {
+    /// The warning for a fragment `anchors` does not contain, or `None` when it resolves.
+    pub fn check(&self, anchors: &HashSet<String>) -> Option<Warning> {
+        missing_anchor(&self.fragment, anchors).map(|hint| {
+            Warning::at(self.line, format!("broken link: `{}` — the page has no heading `#{}`{hint}", self.url, self.fragment))
+        })
+    }
+}
+
+/// `None` when `fragment` names an anchor; otherwise a did-you-mean hint (possibly empty).
+pub(crate) fn missing_anchor(fragment: &str, anchors: &HashSet<String>) -> Option<String> {
+    // `#top` scrolls to the top of the page in every browser.
+    if fragment.is_empty() || fragment == "top" || anchors.contains(fragment) {
+        return None;
+    }
+    let mut sorted: Vec<&str> = anchors.iter().map(String::as_str).collect();
+    sorted.sort_unstable();
+    Some(
+        crate::utils::did_you_mean(fragment, sorted)
+            .map(|slug| format!(" — did you mean `#{slug}`?"))
+            .unwrap_or_default(),
+    )
 }

@@ -155,3 +155,25 @@ fn unsupported_callout_type_is_reported() {
     assert_eq!(found[0].0, Some(4));
     assert!(found[0].1.contains("`[!DANGER]`"));
 }
+
+#[test]
+fn links_to_missing_headings_are_reported() {
+    let markdown = "# Install Steps\n\n\
+        [ok](#install-steps) [top](#top) [raw](#raw-anchor) [encoded](#install%2Dsteps)\n\n\
+        <a id=\"raw-anchor\"></a>\n\n\
+        [typo](#instal-steps) [gone](#changelog)\n";
+    let found = warnings(markdown);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert_eq!(found[0].0, Some(7));
+    assert_eq!(
+        found[0].1,
+        "broken link: `#instal-steps` — no heading `#instal-steps` on this page — did you mean `#install-steps`?"
+    );
+    assert_eq!(found[1].1, "broken link: `#changelog` — no heading `#changelog` on this page");
+}
+
+#[test]
+fn empty_link_targets_are_reported() {
+    let found = warnings("# T\n\n[nowhere]()\n");
+    assert_eq!(found, [(Some(3), "link has an empty target, so it leads nowhere".to_string())]);
+}

@@ -20,8 +20,8 @@ pub enum Error {
         hint: &'static str,
     },
 
-    #[error("input not found: {}", .0.display())]
-    InputNotFound(PathBuf),
+    #[error("input not found: {}{hint}", path.display())]
+    InputNotFound { path: PathBuf, hint: String },
 
     #[error("{}", no_markdown(path, *drafts))]
     NoMarkdown { path: PathBuf, drafts: usize },
@@ -43,6 +43,9 @@ pub enum Error {
 
     #[error("output {} is a directory — pass a file path such as {}", .0.display(), .0.join("index.html").display())]
     OutputIsDirectory(PathBuf),
+
+    #[error("cannot write output {}: {} is a file, not a directory — choose another path with --output", output.display(), blocker.display())]
+    OutputParentIsFile { output: PathBuf, blocker: PathBuf },
 
     #[error("template error: {0}")]
     Template(#[from] minijinja::Error),

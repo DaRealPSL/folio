@@ -70,6 +70,11 @@ pub struct BuildArgs {
     #[arg(long)]
     pub strict: bool,
 
+    /// Treat Markdown authors as untrusted: keep only plain HTML tags, drop
+    /// unsafe link schemes and embed images only from inside the input directory
+    #[arg(long)]
+    pub safe: bool,
+
     /// Suppress status output
     #[arg(short, long)]
     pub quiet: bool,
@@ -102,6 +107,7 @@ fn run_build(args: BuildArgs) -> Result<()> {
                 no_minify: args.no_minify,
                 no_search: args.no_search,
                 strict: args.strict,
+                safe: args.safe,
             },
         )
     };

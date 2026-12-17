@@ -9,8 +9,10 @@ pub fn options() -> Options<'static> {
     options.extension.tasklist = true;
     options.extension.footnotes = true;
     options.extension.alerts = true;
-    // Authors own their content, so raw HTML passes through. Folio's own
-    // enhancements (anchors, highlighted code) are raw HTML nodes too.
+    // Trust boundary: by default Markdown authors are trusted, so raw HTML and
+    // every link scheme pass through. Folio's own enhancements (anchors,
+    // highlighted code) are raw HTML nodes too, so this cannot be turned off;
+    // untrusted input is cleaned on the tree instead (see `safe`, `--safe`).
     options.render.r#unsafe = true;
     options.render.tasklist_classes = true;
     options

@@ -93,6 +93,11 @@ fn check_output(input: &Path, output: &Path) -> Result<()> {
     if output.is_dir() {
         return Err(Error::OutputIsDirectory(output.to_path_buf()));
     }
+    // The nearest existing ancestor must be a directory for the writer to create the rest.
+    let existing = output.ancestors().skip(1).filter(|p| !p.as_os_str().is_empty()).find(|p| p.exists());
+    if let Some(blocker) = existing.filter(|p| !p.is_dir()) {
+        return Err(Error::OutputParentIsFile { output: output.to_path_buf(), blocker: blocker.to_path_buf() });
+    }
     let (Ok(input), Ok(target)) = (input.canonicalize(), output.canonicalize()) else {
         // The output does not exist yet, so it cannot be a source file.
         return Ok(());
@@ -141,6 +146,8 @@ fn generate_single(
         doc_rel: &doc.rel,
         base_dir,
         embed_images: settings.embed_images,
+        docs_root: base_dir,
+        safe: settings.safe,
     };
     let rendered = markdown::render(&doc.content, &ctx);
     let warnings = diagnostics(doc, &rendered);
@@ -177,16 +184,37 @@ fn generate_single(
     Ok(Generated { html, title, pages: 1, is_site: false, warnings })
 }
 
+/// Report links to headings that do not exist on the page they point at.
+fn check_fragment_links(ids: &[String], rendered: &mut [markdown::RenderedDoc]) {
+    let index: std::collections::HashMap<&str, usize> =
+        ids.iter().enumerate().map(|(i, id)| (id.as_str(), i)).collect();
+    let found: Vec<Vec<Warning>> = rendered
+        .iter()
+        .map(|r| {
+            r.fragment_links
+                .iter()
+                .filter_map(|link| link.check(&rendered[*index.get(link.page.as_str())?].anchors))
+                .collect()
+        })
+        .collect();
+    for (r, mut broken) in rendered.iter_mut().zip(found) {
+        if !broken.is_empty() {
+            r.warnings.append(&mut broken);
+            r.warnings.sort_by_key(|w| w.line);
+        }
+    }
+}
+
 fn generate_site(
     root: &Path,
     documents: &[input::document::Document],
     settings: &Settings,
 ) -> Result<Generated> {
     let ids = input::resolver::assign_page_ids(documents);
-    let links = LinkResolver::new(documents, &ids);
+    let links = LinkResolver::new(root, documents, &ids);
 
     // Parsing, highlighting and rendering dominate build time: do them in parallel.
-    let rendered: Vec<markdown::RenderedDoc> = documents
+    let mut rendered: Vec<markdown::RenderedDoc> = documents
         .par_iter()
         .zip(ids.par_iter())
         .map(|(doc, id)| {
@@ -197,10 +225,13 @@ fn generate_site(
                 doc_rel: &doc.rel,
                 base_dir: base,
                 embed_images: settings.embed_images,
+                docs_root: Some(root),
+                safe: settings.safe,
             };
             markdown::render(&doc.content, &ctx)
         })
         .collect();
+    check_fragment_links(&ids, &mut rendered);
     let warnings: Vec<Diagnostic> =
         documents.iter().zip(&rendered).flat_map(|(doc, r)| diagnostics(doc, r)).collect();
 

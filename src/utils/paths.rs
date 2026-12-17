@@ -78,6 +78,45 @@ pub fn title_from_name(name: &str) -> String {
     if words.is_empty() { "Untitled".to_string() } else { words.join(" ") }
 }
 
+/// The path part of a URL: query and fragment removed, `%XX` escapes decoded.
+pub fn url_path(url: &str) -> String {
+    percent_decode(url.split(['?', '#']).next().unwrap_or(url))
+}
+
+/// Decode `%XX` escapes. Text that does not decode to UTF-8 is returned unchanged.
+pub fn percent_decode(text: &str) -> String {
+    if !text.contains('%') {
+        return text.to_string();
+    }
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = |b: u8| (b as char).to_digit(16);
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(hi), Some(lo)) = (hex(bytes[i + 1]), hex(bytes[i + 2])) {
+                out.push((hi * 16 + lo) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| text.to_string())
+}
+
+/// How a document in `from_dir` would link to `to`; both are relative to the same root.
+/// `guide` → `api/types.md` gives `../api/types.md`.
+pub fn relative_link(from_dir: &Path, to: &Path) -> String {
+    let from: Vec<_> = from_dir.components().collect();
+    let target: Vec<_> = to.components().collect();
+    let common = from.iter().zip(&target).take_while(|(a, b)| a == b).count();
+    let mut parts: Vec<String> = vec!["..".to_string(); from.len() - common];
+    parts.extend(target[common..].iter().map(|c| c.as_os_str().to_string_lossy().into_owned()));
+    parts.join("/")
+}
+
 /// Lexically normalize a path, resolving `.` and `..` without touching the filesystem.
 /// Returns `None` if the path escapes its root.
 pub fn normalize(path: &Path) -> Option<PathBuf> {
@@ -95,4 +134,24 @@ pub fn normalize(path: &Path) -> Option<PathBuf> {
         }
     }
     Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decodes_urls() {
+        assert_eq!(url_path("My%20Notes/caf%C3%A9.png?v=2#top"), "My Notes/café.png");
+        assert_eq!(percent_decode("100%"), "100%");
+        assert_eq!(percent_decode("%zz%4"), "%zz%4");
+        assert_eq!(percent_decode("%FF"), "%FF", "invalid UTF-8 is left alone");
+    }
+
+    #[test]
+    fn relative_links() {
+        assert_eq!(relative_link(Path::new("guide"), Path::new("api/types.md")), "../api/types.md");
+        assert_eq!(relative_link(Path::new(""), Path::new("guide/install.md")), "guide/install.md");
+        assert_eq!(relative_link(Path::new("guide"), Path::new("guide/usage.md")), "usage.md");
+    }
 }
